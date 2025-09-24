@@ -1,0 +1,193 @@
+-- 1) Create database
+CREATE DATABASE IF NOT EXISTS ecommerce_db
+  DEFAULT CHARACTER SET = utf8mb4
+  DEFAULT COLLATE = utf8mb4_unicode_ci; 
+
+USE ecommerce_db;
+
+-- 2) Table: users (customers and platform users)
+CREATE TABLE users (
+  user_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  first_name VARCHAR(100) NOT NULL,
+  last_name VARCHAR(100) NOT NULL,
+  phone VARCHAR(30),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- 3) Table: addresses (one user -> many addresses)
+CREATE TABLE addresses (
+  address_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  label VARCHAR(50), -- e.g., Home, Work
+  street VARCHAR(255) NOT NULL,
+  city VARCHAR(100) NOT NULL,
+  state VARCHAR(100),
+  postal_code VARCHAR(30),
+  country VARCHAR(100) NOT NULL,
+  is_default BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 4) Table: categories (product categories, hierarchical via parent_id)
+CREATE TABLE categories (
+  category_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL UNIQUE,
+  description TEXT,
+  parent_id INT UNSIGNED NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (parent_id) REFERENCES categories(category_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- 5) Table: suppliers
+CREATE TABLE suppliers (
+  supplier_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(200) NOT NULL,
+  contact_email VARCHAR(255),
+  phone VARCHAR(50),
+  address TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- 6) Table: products
+CREATE TABLE products (
+  product_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sku VARCHAR(100) NOT NULL UNIQUE,
+  name VARCHAR(255) NOT NULL,
+  description TEXT,
+  price DECIMAL(12,2) NOT NULL CHECK (price >= 0),
+  weight DECIMAL(10,3) NULL,
+  category_id INT UNSIGNED,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (category_id) REFERENCES categories(category_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- 7) Table: product_images (one product -> many images)
+CREATE TABLE product_images (
+  image_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  product_id BIGINT UNSIGNED NOT NULL,
+  url VARCHAR(1000) NOT NULL,
+  alt_text VARCHAR(255),
+  sort_order INT UNSIGNED DEFAULT 0,
+  FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 8) Table: tags and product_tags (many-to-many)
+CREATE TABLE tags (
+  tag_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL UNIQUE
+) ENGINE=InnoDB;
+
+CREATE TABLE product_tags (
+  product_id BIGINT UNSIGNED NOT NULL,
+  tag_id INT UNSIGNED NOT NULL,
+  PRIMARY KEY (product_id, tag_id),
+  FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE CASCADE,
+  FOREIGN KEY (tag_id) REFERENCES tags(tag_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 9) Table: inventory (tracks stock per product and supplier)
+CREATE TABLE inventory (
+  inventory_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  product_id BIGINT UNSIGNED NOT NULL,
+  supplier_id INT UNSIGNED NULL,
+  quantity INT NOT NULL DEFAULT 0,
+  restock_threshold INT UNSIGNED DEFAULT 0,
+  last_restocked_at TIMESTAMP NULL,
+  FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE CASCADE,
+  FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- 10) Table: orders
+CREATE TABLE orders (
+  order_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  order_status ENUM('pending','processing','shipped','delivered','cancelled','refunded') DEFAULT 'pending',
+  total_amount DECIMAL(12,2) NOT NULL CHECK (total_amount >= 0),
+  shipping_address_id BIGINT UNSIGNED,
+  billing_address_id BIGINT UNSIGNED,
+  placed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+  FOREIGN KEY (shipping_address_id) REFERENCES addresses(address_id) ON DELETE SET NULL,
+  FOREIGN KEY (billing_address_id) REFERENCES addresses(address_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- 11) Table: order_items (one order -> many items)
+CREATE TABLE order_items (
+  order_item_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id BIGINT UNSIGNED NOT NULL,
+  product_id BIGINT UNSIGNED NOT NULL,
+  quantity INT UNSIGNED NOT NULL CHECK (quantity > 0),
+  unit_price DECIMAL(12,2) NOT NULL CHECK (unit_price >= 0),
+  line_total DECIMAL(14,2) AS (quantity * unit_price) STORED,
+  FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
+  FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+-- 12) Table: payments (one-to-one-ish with orders, allow multiple payments per order)
+CREATE TABLE payments (
+  payment_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id BIGINT UNSIGNED NOT NULL,
+  payment_method ENUM('card','paypal','bank_transfer','cash_on_delivery') NOT NULL,
+  amount DECIMAL(12,2) NOT NULL CHECK (amount >= 0),
+  status ENUM('pending','completed','failed','refunded') DEFAULT 'pending',
+  transaction_reference VARCHAR(255),
+  paid_at TIMESTAMP NULL,
+  FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 13) Table: product_reviews
+CREATE TABLE product_reviews (
+  review_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  product_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  rating TINYINT UNSIGNED NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  title VARCHAR(255),
+  body TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- 14) Table: coupons
+CREATE TABLE coupons (
+  coupon_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(50) NOT NULL UNIQUE,
+  discount_type ENUM('fixed','percent') NOT NULL,
+  discount_value DECIMAL(10,2) NOT NULL CHECK (discount_value >= 0),
+  valid_from DATE,
+  valid_to DATE,
+  usage_limit INT UNSIGNED DEFAULT NULL,
+  times_used INT UNSIGNED DEFAULT 0
+) ENGINE=InnoDB;
+
+-- 15) Table: order_coupons (many-to-many relation if multiple coupons used)
+CREATE TABLE order_coupons (
+  order_id BIGINT UNSIGNED NOT NULL,
+  coupon_id INT UNSIGNED NOT NULL,
+  PRIMARY KEY (order_id, coupon_id),
+  FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
+  FOREIGN KEY (coupon_id) REFERENCES coupons(coupon_id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+-- 16) Indexes to help queries
+CREATE INDEX idx_products_category ON products(category_id);
+CREATE INDEX idx_inventory_product ON inventory(product_id);
+CREATE INDEX idx_orders_user ON orders(user_id);
+CREATE INDEX idx_order_items_order ON order_items(order_id);
+
+-- 17) Sample view: order summary
+CREATE OR REPLACE VIEW order_summary AS
+SELECT o.order_id, o.user_id, u.email, o.order_status, o.total_amount, o.placed_at,
+       COUNT(oi.order_item_id) AS items_count
+FROM orders o
+LEFT JOIN users u ON o.user_id = u.user_id
+LEFT JOIN order_items oi ON oi.order_id = o.order_id
+GROUP BY o.order_id;
+
+COMMIT;
